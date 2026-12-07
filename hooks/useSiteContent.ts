@@ -29,20 +29,7 @@ export const defaultContent = {
   heroTitleCn: "IFBB 古典職業健美選手",
   heroQuoteCn: "自律。美學。傳奇。",
   heroSubquoteCn: "代表台灣站上世界舞台。",
-  heroBgImages: [
-    "https://lh3.googleusercontent.com/pw/AP1GczPLdJHNa6h83EntmYan3Q2-3G7IBJDdPCHmPkORJfyVEtjzbQzarfMgrWz2OTBSMi3O2KhS42v1y_n-ihKkV8iMbQboW379yZeQVYB827o6T9pjSLA=w1800",
-    "https://lh3.googleusercontent.com/pw/AP1GczMoxHodg09o6FUmzNuuVdnMsZzrCGq-Rf_UtyuuCj6CpXY1DQNSdvC7RlwaNl7TXYgF3Zdyyru7KCU-nIY9jAGffjUyLTWA_20tVvHUpnJFmN9L_NQ=w1800",
-    "https://lh3.googleusercontent.com/pw/AP1GczPXUpuUQrDE3fqS7kRm-zSPuj1UTw5rOZaX3QYFLpLwArUlnyMCwK3NPulbi9fxGuyELhZXRDrsAZTIaZ4FQtzyWsUuJpyvtVRLiunsU4frHqwgvmo=w1800",
-    "https://i.ibb.co/27KpSbD5/LINE-ALBUM-2025-251210-8.jpg",
-    "https://i.ibb.co/d0Lt0Nmt/LINE-ALBUM-2025-251210-1.jpg",
-    "https://i.ibb.co/4nvv349R/LINE-ALBUM-2025-251210-2.jpg",
-    "https://i.ibb.co/mFC2jwRj/LINE-ALBUM-2025-251210-3.jpg",
-    "https://i.ibb.co/VWjDkwrX/LINE-ALBUM-2025-251210-4.jpg",
-    "https://i.ibb.co/354QWp6g/LINE-ALBUM-2025-251210-5.jpg",
-    "https://i.ibb.co/8gZwnFN6/LINE-ALBUM-2025-251210-6.jpg",
-    "https://i.ibb.co/wtqfqq8/LINE-ALBUM-2025-251210-7.jpg",
-    "https://i.ibb.co/YBbQRDdJ/LINE-ALBUM-2025-251210-9.jpg"
-  ],
+  heroBgImages: [] as string[],
   competitionsEn: [
     { id: 'comp-en-1', year: 2025, name: "IFBB Huanji China Pro", rank: "No. 5" },
     { id: 'comp-en-2', year: 2025, name: "IFBB Asian Championship", rank: "No. 4" },
@@ -88,6 +75,9 @@ export const defaultContent = {
 
 export const migrateData = (data: any) => {
   const merged = { ...defaultContent, ...data };
+  merged.heroBgImages = Array.isArray(data.heroBgImages)
+    ? data.heroBgImages.filter((src: unknown) => typeof src === 'string' && src.trim()).map((src: string) => src.trim())
+    : [];
 
   // Migrate Services
   if (!data.servicesList && (data.courseLink || data.eelLink || data.igLink || data.douyinUrl)) {
@@ -189,10 +179,10 @@ function subscribeToContent(callback: (data: typeof defaultContent) => void) {
       const docRef = doc(db, 'site', 'content');
       unsubscribeFirestore = onSnapshot(
         docRef,
+        { includeMetadataChanges: true },
         (docSnap) => {
-          if (docSnap.exists()) {
-            cachedContent = migrateData(docSnap.data());
-          }
+          if (docSnap.metadata.fromCache || docSnap.metadata.hasPendingWrites) return;
+          cachedContent = docSnap.exists() ? migrateData(docSnap.data()) : defaultContent;
           isLoaded = true;
           listeners.forEach((cb) => cb(cachedContent));
         },

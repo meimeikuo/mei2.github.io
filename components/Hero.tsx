@@ -4,13 +4,48 @@ import { useSiteContent } from '../hooks/useSiteContent';
 
 type AnimationPhase = 'typing1' | 'typing2' | 'waiting' | 'deleting2' | 'deleting1';
 
+const HeroBackgrounds: React.FC<{ images: string[] }> = ({ images }) => {
+  const [order] = useState(() => {
+    const shuffled = [...images];
+    for (let i = shuffled.length - 1; i > 1; i--) {
+      const j = 1 + Math.floor(Math.random() * i);
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    return shuffled;
+  });
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [coverSettled, setCoverSettled] = useState(false);
+
+  useEffect(() => {
+    if (!coverSettled || order.length < 2) return;
+    const interval = setInterval(() => {
+      setActiveIndex(previous => (previous + 1) % order.length);
+    }, 4000);
+    return () => clearInterval(interval);
+  }, [coverSettled, order.length]);
+
+  return order.map((src, index) => (
+    <img
+      key={`${src}-${index}`}
+      src={src}
+      alt=""
+      fetchPriority={index === 0 ? 'high' : 'low'}
+      onLoad={index === 0 ? () => setCoverSettled(true) : undefined}
+      onError={index === 0 ? () => setCoverSettled(true) : undefined}
+      className={`absolute inset-0 h-full w-full object-contain object-center transition-opacity duration-1000 ease-in-out ${
+        index === activeIndex ? 'opacity-70' : 'opacity-0'
+      }`}
+    />
+  ));
+};
+
 export const Hero: React.FC<LanguageProps> = ({ lang }) => {
   const { content: siteContent } = useSiteContent();
   const [line1, setLine1] = useState('');
   const [line2, setLine2] = useState('');
   const [phase, setPhase] = useState<AnimationPhase>('typing1');
   const [nameIndex, setNameIndex] = useState(0);
-  const [bgIndex, setBgIndex] = useState(0);
+  const images = siteContent.heroBgImages;
 
   // Content configuration
   const staticContent = {
@@ -40,15 +75,6 @@ export const Hero: React.FC<LanguageProps> = ({ lang }) => {
 
   const currentStatic = staticContent[lang];
   const targetName = names[lang][nameIndex];
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (siteContent.heroBgImages && siteContent.heroBgImages.length > 0) {
-        setBgIndex((prev) => (prev + 1) % siteContent.heroBgImages.length);
-      }
-    }, 4000);
-    return () => clearInterval(interval);
-  }, [siteContent.heroBgImages]);
 
   useEffect(() => {
     let timeout: ReturnType<typeof setTimeout>;
@@ -123,16 +149,7 @@ export const Hero: React.FC<LanguageProps> = ({ lang }) => {
         <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent z-10" />
         <div className="absolute inset-0 bg-gradient-to-r from-black/60 via-transparent to-transparent z-10" />
         
-        {siteContent.heroBgImages?.map((src: string, index: number) => (
-          <img 
-            key={`${src}-${index}`}
-            src={src} 
-            alt={`Jason Huang Background ${index}`} 
-            className={`absolute inset-0 h-full w-full object-contain object-center transition-opacity duration-1000 ease-in-out ${
-              index === bgIndex ? 'opacity-70' : 'opacity-0'
-            }`}
-          />
-        ))}
+        <HeroBackgrounds key={JSON.stringify(images)} images={images} />
       </div>
 
       <div className="relative z-20 flex h-full flex-col justify-center px-6 md:px-12 lg:px-24 max-w-7xl mx-auto">

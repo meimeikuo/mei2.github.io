@@ -920,7 +920,7 @@ export const Admin: React.FC = () => {
                     </label>
                   </div>
                   
-                  <p className="text-zinc-400 text-sm mb-4">可一次選取多張原圖，大張照片會自動縮放與壓縮。GIF 保留動畫，每張最多 10 MB。上傳後請按「儲存所有變更並更新網站」，也可直接輸入圖片網址。</p>
+                  <p className="text-zinc-400 text-sm mb-4">首頁固定從清單第一張照片開始，其餘照片以隨機順序輪播。可一次選取多張原圖，大張照片會自動縮放與壓縮。GIF 每張最多 10 MB。修改後請按「儲存所有變更並更新網站」。</p>
 
                   <div className="space-y-4">
                     {siteData.heroBgImages && siteData.heroBgImages.map((img: string, index: number) => (
@@ -929,6 +929,7 @@ export const Admin: React.FC = () => {
                           <img src={img} alt={`BG ${index}`} className="w-full h-full object-cover" />
                         </div>
                         <div className="flex-1">
+                          {index === 0 && <p className="mb-2 text-sm font-medium text-yellow-400">首頁首張</p>}
                           <input 
                             type="text" 
                             value={img} 
@@ -941,7 +942,24 @@ export const Admin: React.FC = () => {
                             }}
                             className="w-full bg-zinc-800 border border-zinc-700 rounded-lg p-2 text-white focus:border-yellow-500 outline-none text-sm mb-2" 
                           />
-                          <div className="flex gap-2">
+                          <div className="flex flex-wrap gap-2">
+                            {index > 0 && (
+                              <button
+                                type="button"
+                                disabled={!!uploadingImage || saving || !img.trim()}
+                                onClick={() => setSiteData(prev => ({
+                                  ...prev,
+                                  heroBgImages: [
+                                    prev.heroBgImages[index],
+                                    ...prev.heroBgImages.slice(0, index),
+                                    ...prev.heroBgImages.slice(index + 1),
+                                  ],
+                                }))}
+                                className="bg-yellow-500/20 text-yellow-400 hover:bg-yellow-500/30 px-3 py-1.5 rounded text-xs inline-flex items-center gap-1 disabled:opacity-50"
+                              >
+                                <ArrowUp size={14} /> 設為首張
+                              </button>
+                            )}
                             <label className="cursor-pointer bg-zinc-700 hover:bg-zinc-600 text-white px-3 py-1.5 rounded text-xs inline-flex items-center gap-1 transition-colors">
                               {uploadingImage === `heroBgImages-${index}` ? <Loader2 className="animate-spin" size={14} /> : <ImageIcon size={14} />}
                               {uploadingImage === `heroBgImages-${index}` ? '上傳中…' : '替換圖片'}
