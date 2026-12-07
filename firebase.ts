@@ -21,9 +21,12 @@ const authDomain = (rawAuthDomain && rawAuthDomain.includes('.'))
   ? rawAuthDomain
   : (rawAppId && rawAppId.includes('firebaseapp.com') ? rawAppId : `${projectId}.firebaseapp.com`);
 
-const storageBucket = (rawStorageBucket && rawStorageBucket.includes('firebasestorage.app'))
-  ? rawStorageBucket
-  : (rawSenderId && rawSenderId.includes('firebasestorage.app') ? rawSenderId : `${projectId}.firebasestorage.app`);
+const configuredStorageBucket = rawStorageBucket.trim().replace(/^gs:\/\//, '').replace(/\/$/, '');
+const storageBucket = /^[a-z0-9][a-z0-9._-]*[a-z0-9]$/.test(configuredStorageBucket) && !/^\d+$/.test(configuredStorageBucket)
+  ? configuredStorageBucket
+  : (rawSenderId.endsWith('.firebasestorage.app') || rawSenderId.endsWith('.appspot.com'))
+    ? rawSenderId
+    : projectId === appletConfig.projectId ? appletConfig.storageBucket : `${projectId}.firebasestorage.app`;
 
 const messagingSenderId = (rawSenderId && /^\d+$/.test(rawSenderId))
   ? rawSenderId

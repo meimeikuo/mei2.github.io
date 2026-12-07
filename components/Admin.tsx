@@ -5,6 +5,7 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { Save, LogOut, Loader2, Image as ImageIcon, Plus, Trash2, Link, Dumbbell, UtensilsCrossed, Instagram, PlaySquare, ShoppingBag, ShoppingCart, Pill, Zap, ArrowUp, ArrowDown, ArrowDownAZ } from 'lucide-react';
 import { defaultContent, migrateData, DynamicLink } from '../hooks/useSiteContent';
+import { prepareHeroImage } from '../services/prepareHeroImage';
 
 const IconMap: Record<string, React.ElementType> = {
   Link,
@@ -40,6 +41,8 @@ const CHARACTERS = [
 ];
 
 type Tab = 'hero' | 'history' | 'services' | 'others' | 'sponsors' | 'footer';
+
+const HERO_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];
 
 export const Admin: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
@@ -196,33 +199,102 @@ export const Admin: React.FC = () => {
     setSiteData(prev => ({ ...prev, [name]: value }));
   };
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, fieldName: string, isArray: boolean = false, arrayIndex?: number) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, fieldName: string) => {
     if (!e.target.files || e.target.files.length === 0 || !storage) return;
     const file = e.target.files[0];
     
-    setUploadingImage(isArray ? `${fieldName}-${arrayIndex}` : fieldName);
+    setUploadingImage(fieldName);
     
     try {
       const fileRef = ref(storage, `images/${Date.now()}_${file.name}`);
       await uploadBytes(fileRef, file);
       const url = await getDownloadURL(fileRef);
       
-      if (isArray && typeof arrayIndex === 'number') {
-        const newImages = [...siteData[fieldName]];
-        newImages[arrayIndex] = url;
-        setSiteData(prev => ({ ...prev, [fieldName]: newImages }));
-      } else if (isArray) {
-        // Appending to array
-        setSiteData(prev => ({ ...prev, [fieldName]: [...prev[fieldName], url] }));
-      } else {
-        setSiteData(prev => ({ ...prev, [fieldName]: url }));
-      }
+      setSiteData(prev => ({ ...prev, [fieldName]: url }));
     } catch (err) {
       console.error("Upload error", err);
       setStatusNotification({ type: 'error', message: "上傳圖片失敗！請確認 Firebase Storage 是否已開通且設定好權限 (Rules)。若尚未設定，您可以直接貼上網址。" });
     }
     
     setUploadingImage(null);
+  };
+
+  const handleHeroImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, index?: number) => {
+    const files = Array.from(e.currentTarget.files ?? []);
+    e.currentTarget.value = '';
+    if (!files.length || uploadingImage || saving) return;
+
+    if (files.some(file => !HERO_IMAGE_TYPES.includes(file.type) || file.size === 0)) {
+      setStatusNotification({ type: 'error', message: '請選擇有效的 JPG、PNG、WebP、GIF 或 AVIF 圖片。' });
+      return;
+    }
+    if (!storage || !auth) {
+      setStatusNotification({ type: 'error', message: 'Firebase Storage 尚未設定，無法上傳照片。' });
+      return;
+    }
+
+    setUploadingImage(index === undefined ? 'heroBgImages' : `heroBgImages-${index}`);
+    setStatusNotification(null);
+
+    try {
+      await auth.authStateReady();
+      const email = auth.currentUser?.email?.toLowerCase();
+      if (!email || !ADMIN_EMAILS.includes(email)) {
+        setStatusNotification({ type: 'error', message: '上傳需要 Firebase 管理員驗證。請登出後使用 Firebase 管理員帳號與密碼重新登入。' });
+        return;
+      }
+
+      const urls: string[] = [];
+      let failure = '';
+      for (const file of files) {
+        let image: Blob;
+        try {
+          image = await prepareHeroImage(file);
+        } catch (error) {
+          console.error('Carousel image preparation failed', error);
+          failure = file.type === 'image/gif'
+            ? '為保留動畫，GIF 需小於或等於 10 MB。'
+            : '瀏覽器無法處理這張照片。請試著匯出成較小的 JPG 或 WebP 後再上傳。';
+          break;
+        }
+        try {
+          const fileRef = ref(storage, `images/hero/${crypto.randomUUID()}`);
+          const result = await uploadBytes(fileRef, image, { contentType: image.type });
+          urls.push(await getDownloadURL(result.ref));
+        } catch (error) {
+          console.error('Carousel image upload failed', error);
+          const { code, status } = error as { code?: string; status?: number };
+          if (code === 'storage/unauthorized' || code === 'storage/unauthenticated') {
+            failure = 'Firebase Storage 拒絕存取。請確認管理員登入狀態與 Storage 權限。';
+          } else if (status === 404 || code === 'storage/bucket-not-found' || code === 'storage/project-not-found') {
+            failure = '找不到 Firebase Storage 儲存空間。請在 Firebase 控制台確認 Storage 已啟用，且儲存空間名稱與網站設定一致。';
+          } else if (code === 'storage/quota-exceeded') {
+            failure = 'Firebase Storage 額度或帳務狀態有問題。請在 Firebase 控制台確認。';
+          } else {
+            failure = 'Firebase Storage 未完成請求。請稍後重試。';
+          }
+          break;
+        }
+      }
+
+      if (urls.length) {
+        setSiteData(prev => ({
+          ...prev,
+          heroBgImages: index === undefined
+            ? [...prev.heroBgImages, ...urls]
+            : prev.heroBgImages.map((url: string, position: number) => position === index ? urls[0] : url),
+        }));
+      }
+      setStatusNotification({
+        type: failure ? 'error' : 'success',
+        message: [
+          urls.length ? `已上傳 ${urls.length} 張照片。請按「儲存所有變更並更新網站」套用到首頁。` : '',
+          failure ? `第 ${urls.length + 1} 張照片上傳失敗。${failure}` : '',
+        ].filter(Boolean).join(' '),
+      });
+    } finally {
+      setUploadingImage(null);
+    }
   };
 
   const handleListImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, listName: string, index: number) => {
@@ -785,7 +857,7 @@ export const Admin: React.FC = () => {
           <h1 className="text-3xl font-bold text-yellow-500">管理後台 (CMS)</h1>
           <div className="flex items-center gap-4 bg-zinc-900 py-2 px-4 rounded-full border border-zinc-800">
             <span className="text-zinc-400 text-sm hidden sm:inline">{user.email}</span>
-            <button onClick={handleLogout} className="flex items-center gap-2 text-red-400 hover:text-red-300 font-medium cursor-pointer">
+            <button onClick={handleLogout} disabled={!!uploadingImage || saving} className="flex items-center gap-2 text-red-400 hover:text-red-300 font-medium cursor-pointer disabled:opacity-50">
               <LogOut size={16} /> 登出
             </button>
           </div>
@@ -843,12 +915,12 @@ export const Admin: React.FC = () => {
                     <h3 className="text-yellow-500 font-bold">背景輪播圖片</h3>
                     <label className="cursor-pointer bg-yellow-500 hover:bg-yellow-400 text-black px-4 py-2 rounded-lg text-sm font-bold inline-flex items-center gap-2 transition-colors">
                       {uploadingImage === 'heroBgImages' ? <Loader2 className="animate-spin" size={16} /> : <Plus size={16} />}
-                      新增圖片
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageUpload(e, 'heroBgImages', true)} disabled={!!uploadingImage} />
+                      {uploadingImage === 'heroBgImages' ? '上傳中…' : '上傳照片'}
+                      <input type="file" multiple accept={HERO_IMAGE_TYPES.join(',')} className="sr-only" onChange={(e) => handleHeroImageUpload(e)} disabled={!!uploadingImage || saving} />
                     </label>
                   </div>
                   
-                  <p className="text-zinc-500 text-sm mb-4">可以上傳多張圖片，系統會自動在首頁進行輪播。也可以直接填入圖片網址。</p>
+                  <p className="text-zinc-400 text-sm mb-4">可一次選取多張原圖，大張照片會自動縮放與壓縮。GIF 保留動畫，每張最多 10 MB。上傳後請按「儲存所有變更並更新網站」，也可直接輸入圖片網址。</p>
 
                   <div className="space-y-4">
                     {siteData.heroBgImages && siteData.heroBgImages.map((img: string, index: number) => (
@@ -860,6 +932,8 @@ export const Admin: React.FC = () => {
                           <input 
                             type="text" 
                             value={img} 
+                            aria-label={`第 ${index + 1} 張輪播圖片網址`}
+                            disabled={!!uploadingImage || saving}
                             onChange={(e) => {
                               const newImages = [...siteData.heroBgImages];
                               newImages[index] = e.target.value;
@@ -870,10 +944,10 @@ export const Admin: React.FC = () => {
                           <div className="flex gap-2">
                             <label className="cursor-pointer bg-zinc-700 hover:bg-zinc-600 text-white px-3 py-1.5 rounded text-xs inline-flex items-center gap-1 transition-colors">
                               {uploadingImage === `heroBgImages-${index}` ? <Loader2 className="animate-spin" size={14} /> : <ImageIcon size={14} />}
-                              替換圖片
-                              <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageUpload(e, 'heroBgImages', true, index)} disabled={!!uploadingImage} />
+                              {uploadingImage === `heroBgImages-${index}` ? '上傳中…' : '替換圖片'}
+                              <input type="file" accept={HERO_IMAGE_TYPES.join(',')} className="sr-only" onChange={(e) => handleHeroImageUpload(e, index)} disabled={!!uploadingImage || saving} />
                             </label>
-                            <button onClick={() => removeHeroImage(index)} className="bg-red-500/20 text-red-400 hover:bg-red-500/30 hover:text-red-300 px-3 py-1.5 rounded text-xs inline-flex items-center gap-1 transition-colors">
+                            <button onClick={() => removeHeroImage(index)} disabled={!!uploadingImage || saving} className="bg-red-500/20 text-red-400 hover:bg-red-500/30 hover:text-red-300 px-3 py-1.5 rounded text-xs inline-flex items-center gap-1 transition-colors disabled:opacity-50">
                               <Trash2 size={14} /> 刪除
                             </button>
                           </div>
@@ -942,7 +1016,7 @@ export const Admin: React.FC = () => {
               )}
               <button 
                 onClick={handleSave}
-                disabled={saving}
+                disabled={saving || !!uploadingImage}
                 className="w-full bg-yellow-500 text-black font-bold py-4 rounded-xl flex items-center justify-center gap-2 hover:bg-yellow-400 transition-colors disabled:opacity-50 shadow-xl shadow-yellow-500/10 text-lg cursor-pointer"
               >
                 {saving ? <Loader2 className="animate-spin" size={24} /> : <Save size={24} />}
